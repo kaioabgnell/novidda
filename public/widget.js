@@ -343,7 +343,7 @@
     window.__novidda.setUnread = setUnread;
 
     var s   = document.createElement('script');
-    s.src   = origin + '/widget-app.js?v=10';
+    s.src   = origin + '/widget-app.js?v=11';
     s.async = true;
     document.head.appendChild(s);
   });

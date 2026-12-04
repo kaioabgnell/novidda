@@ -80,6 +80,63 @@
     });
   }
 
+  // O Quill 2 salva toda lista como <ol> e marca o tipo em cada item
+  // (<li data-list="bullet|ordered">), com o recuo em classes ql-indent-N.
+  // Fora do editor isso aparece sempre numerado, então aqui reconstruímos
+  // <ul>/<ol> de verdade, aninhando pelo recuo.
+  function normalizeQuillLists(html) {
+    html = html || '';
+    if (html.indexOf('data-list') === -1) return html;
+
+    var tpl = document.createElement('template');
+    tpl.innerHTML = html;
+
+    var lists = tpl.content.querySelectorAll('ol');
+    for (var i = 0; i < lists.length; i++) {
+      var ol = lists[i];
+      if (!ol.querySelector(':scope > li[data-list]')) continue;
+
+      var frag  = document.createDocumentFragment();
+      var stack = []; // { list, indent }
+      var items = Array.prototype.slice.call(ol.children);
+
+      for (var j = 0; j < items.length; j++) {
+        var li = items[j];
+        if (li.tagName !== 'LI') continue;
+
+        var tag = li.getAttribute('data-list') === 'ordered' ? 'OL' : 'UL';
+        var m = /(?:^|\s)ql-indent-(\d+)(?:\s|$)/.exec(li.className);
+        var indent = m ? parseInt(m[1], 10) : 0;
+
+        li.removeAttribute('data-list');
+        li.classList.remove('ql-indent-' + indent);
+        if (!li.className) li.removeAttribute('class');
+        var ui = li.querySelectorAll('.ql-ui');
+        for (var k = 0; k < ui.length; k++) ui[k].parentNode.removeChild(ui[k]);
+
+        while (stack.length && stack[stack.length - 1].indent > indent) stack.pop();
+        var top = stack[stack.length - 1];
+        if (top && top.indent === indent && top.list.tagName !== tag) {
+          stack.pop();
+          top = stack[stack.length - 1];
+        }
+        if (!top || top.indent < indent) {
+          var list = document.createElement(tag);
+          var parentLi = top && top.list.lastElementChild;
+          if (parentLi) parentLi.appendChild(list); else frag.appendChild(list);
+          stack.push({ list: list, indent: indent });
+        }
+        stack[stack.length - 1].list.appendChild(li);
+      }
+
+      ol.parentNode.replaceChild(frag, ol);
+    }
+
+    var out = document.createElement('div');
+    out.appendChild(tpl.content);
+    return out.innerHTML;
+  }
+
   // Todos com escape Unicode: u=\u00FA  a=\u00E1  e=\u00EA  a~=\u00E3  c,=\u00E7
   var TYPE_LABELS = {
     feature:      'Feature',
@@ -181,6 +238,9 @@
       '.item-desc img{max-width:100%;border-radius:8px;margin-top:8px;display:block;}' +
       '.item-desc a{color:' + ac + ';}' +
       '.item-desc p{margin:0 0 8px;}' +
+      '.item-desc ul,.item-desc ol{margin:0 0 8px;padding-left:1.4em;}' +
+      '.item-desc li ul,.item-desc li ol{margin:2px 0 0;}' +
+      '.item-desc li{margin:2px 0;}' +
       '.media img{max-width:100%;border-radius:10px;margin-top:10px;display:block;}' +
       // YouTube
       '.yt{position:relative;margin-top:10px;cursor:pointer;border-radius:10px;overflow:hidden;background:#000;}' +
@@ -267,6 +327,8 @@
       '.rm-desc{font-size:.85rem;line-height:1.62;color:' + mute + ';overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;}' +
       '.rm-desc.expanded{display:block;-webkit-line-clamp:unset;}' +
       '.rm-desc p{margin:0 0 6px;}' +
+      '.rm-desc ul,.rm-desc ol{margin:0 0 6px;padding-left:1.4em;}' +
+      '.rm-desc li ul,.rm-desc li ol{margin:2px 0 0;}' +
       '.rm-desc a{color:' + ac + ';}' +
       '.rm-more{background:none;border:none;color:' + ac + ';font-size:.8rem;cursor:pointer;padding:4px 0;font-weight:600;margin-top:4px;display:block;}' +
       '.rm-empty{text-align:center;padding:48px 24px;color:' + mute + ';}' +
@@ -442,7 +504,7 @@
         unreadDot +
       '</div>' +
       '<h3 class="item-title">' + esc(it.title) + '</h3>' +
-      '<div class="item-desc">' + (it.description || '') + '</div>' +
+      '<div class="item-desc">' + normalizeQuillLists(it.description) + '</div>' +
       media +
       ((reactions || commentToggle || cta) ? '<div class="actions">' + reactions + commentToggle + cta + '</div>' : '') +
       commentsSection +
@@ -505,7 +567,7 @@
         voteHtml +
       '</div>' +
       '<h3 class="rm-title">' + esc(it.title) + '</h3>' +
-      '<div class="rm-desc" data-rmdesc="' + it.id + '">' + (it.description || '') + '</div>' +
+      '<div class="rm-desc" data-rmdesc="' + it.id + '">' + normalizeQuillLists(it.description) + '</div>' +
       '<button class="rm-more" data-rmmore="' + it.id + '">Ver mais</button>' +
       feedbackSection +
       '</div>';
